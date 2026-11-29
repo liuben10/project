@@ -12,6 +12,7 @@ What it sets up:
   * the custom domain (nnplayground.dev and www.): an ACM certificate, the domain
     names on the distribution, and a CloudFront Function that 301-redirects
     www.nnplayground.dev and the *.cloudfront.net address to https://nnplayground.dev.
+  * the anonymous metrics collector at /api/* (see analytics.py)
     DNS lives at Cloudflare; if the certificate isn't validated yet, the script
     prints the records to add and skips this step.
 
@@ -38,13 +39,15 @@ import sys
 import time
 from pathlib import Path
 
+import analytics
+
 ROOT = Path(__file__).resolve().parent
 DOMAIN = "nnplayground.dev"  # the canonical address; www. redirects to it
 SRC = ROOT / "web"
 BUILD = ROOT / "build" / "web"
 
 PAGES = ["index.html", "author.html"]  # served under their own names, never cached stale
-ASSETS = ["style.css", "nn.js", "viz.js", "app.js", "mnist-data.js", "favicon.svg"]
+ASSETS = ["style.css", "metrics.js", "nn.js", "viz.js", "app.js", "mnist-data.js", "favicon.svg"]
 # Files that must keep their exact names: crawlers look for robots.txt and sitemap.xml
 # at the site root, and og-image.png is referenced by absolute URL in the pages' meta tags.
 STATIC = ["robots.txt", "sitemap.xml", "og-image.png"]
@@ -66,6 +69,9 @@ SHORT_CACHE = "public, max-age=3600"                 # fixed-name files: refresh
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6"  # AWS managed cache policy
+CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"   # AWS managed cache policy
+ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac"  # managed origin request policy (Lambda URLs need it)
+API_PATH = "/api/*"  # routed to the metrics collector (analytics.py)
 
 
 # ---- helpers -----------------------------------------------------------------
@@ -362,6 +368,48 @@ def ensure_distribution_domain(dist_id: str, domain: str, cert_arn: str, functio
     return True
 
 
+def ensure_api_route(dist_id: str, collector_host: str, oac_id: str, headers_id: str) -> bool:
+    """Send /api/* to the metrics Lambda (never cached). Returns True if the distribution changed."""
+    current = aws("cloudfront", "get-distribution-config", "--id", dist_id)
+    config, etag = current["DistributionConfig"], current["ETag"]
+    origin = {
+        "Id": "collector", "DomainName": collector_host, "OriginPath": "",
+        "CustomHeaders": {"Quantity": 0},
+        "CustomOriginConfig": {"HTTPPort": 80, "HTTPSPort": 443, "OriginProtocolPolicy": "https-only",
+                               "OriginSslProtocols": {"Quantity": 1, "Items": ["TLSv1.2"]},
+                               "OriginReadTimeout": 10, "OriginKeepaliveTimeout": 5},
+        "ConnectionAttempts": 3, "ConnectionTimeout": 10,
+        "OriginAccessControlId": oac_id,
+    }
+    behavior = {
+        "PathPattern": API_PATH, "TargetOriginId": "collector",
+        "ViewerProtocolPolicy": "https-only",
+        "AllowedMethods": {"Quantity": 2, "Items": ["GET", "HEAD"],
+                           "CachedMethods": {"Quantity": 2, "Items": ["GET", "HEAD"]}},
+        "Compress": False, "SmoothStreaming": False, "FieldLevelEncryptionId": "",
+        "CachePolicyId": CACHING_DISABLED, "OriginRequestPolicyId": ALL_VIEWER_EXCEPT_HOST,
+        "ResponseHeadersPolicyId": headers_id,
+        "TrustedSigners": {"Enabled": False, "Quantity": 0}, "TrustedKeyGroups": {"Enabled": False, "Quantity": 0},
+        "LambdaFunctionAssociations": {"Quantity": 0}, "FunctionAssociations": {"Quantity": 0},
+    }
+    origins = [o for o in config["Origins"]["Items"] if o["Id"] != "collector"]
+    old_origin = next((o for o in config["Origins"]["Items"] if o["Id"] == "collector"), None)
+    behaviors = [b for b in config.get("CacheBehaviors", {}).get("Items", []) if b["PathPattern"] != API_PATH]
+    old_behavior = next((b for b in config.get("CacheBehaviors", {}).get("Items", [])
+                         if b["PathPattern"] == API_PATH), None)
+    def same(old, new):
+        return old is not None and all(old.get(k) == v for k, v in new.items() if k not in ("CustomHeaders",))
+    if same(old_origin, origin) and same(old_behavior, behavior):
+        step(f"CloudFront already routes {API_PATH} to the collector")
+        return False
+    step(f"routing {API_PATH} to the metrics collector")
+    config["Origins"] = {"Quantity": len(origins) + 1, "Items": origins + [origin]}
+    config["CacheBehaviors"] = {"Quantity": len(behaviors) + 1, "Items": behaviors + [behavior]}
+    aws("cloudfront", "update-distribution", "--id", dist_id, "--if-match", etag,
+        "--distribution-config", json.dumps(config))
+    return True
+
+
 # ---- upload --------------------------------------------------------------------
 
 def upload(files: list[Path], bucket: str, region: str) -> None:
@@ -392,6 +440,7 @@ def main():
     parser.add_argument("--prune", action="store_true", help="delete files left over from older deploys")
     parser.add_argument("--no-wait", action="store_true", help="don't wait for CloudFront changes to go live")
     parser.add_argument("--domain", default=DOMAIN, help='custom domain to attach ("" to skip)')
+    parser.add_argument("--no-metrics", action="store_true", help="skip the metrics collector setup")
     args = parser.parse_args()
 
     files = build()
@@ -415,12 +464,19 @@ def main():
             domain_changed = ensure_distribution_domain(dist["Id"], args.domain, cert_arn, function_arn)
             url = f"https://{args.domain}/"
 
+    api_changed = False
+    if not args.no_metrics:
+        print("Metrics collector:")
+        scratch = ROOT / "build"
+        host, lambda_oac = analytics.ensure_collector(args.site, args.region, account, dist["ARN"], scratch)
+        api_changed = ensure_api_route(dist["Id"], host, lambda_oac, headers_id)
+
     print("Uploading site:")
     upload(files, bucket, args.region)
     if args.prune:
         prune(files, bucket, args.region)
 
-    if (created or domain_changed) and not args.no_wait:
+    if (created or domain_changed or api_changed) and not args.no_wait:
         step("waiting for CloudFront to roll out the change (usually 5-10 minutes)")
         aws("cloudfront", "wait", "distribution-deployed", "--id", dist["Id"])
     print(f"\nLive at {url}")
