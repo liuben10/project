@@ -4,6 +4,7 @@
   const { MLP, ACTIVATIONS } = window.NN;
   const { theme, fmtCount, pct, NetworkView, AccuracyChart, drawActivationPlot } = window.Viz;
   const $ = (id) => document.getElementById(id);
+  const metrics = window.metrics || { track() {}, setBusy() {} }; // metrics.js
 
   const SPEEDS = [
     [1, "1 image / second"], [3, "3 images / second"], [10, "10 images / second"],
@@ -30,6 +31,7 @@
     diverged: false,
     padHasInk: false,
   };
+  metrics.setBusy(() => state.running); // watching training counts as active time
 
   let trainView, drawView, chart;
 
@@ -134,6 +136,7 @@
     state.recentCount = Math.min(RECENT, state.recentCount + 1);
     state.last = { i, label, ...res };
     if (++state.cursor >= data.nTrain) {
+      metrics.track("epoch");
       state.cursor = 0;
       state.epoch++;
       state.evalPending = true; // run after drawing, so the diagram shows this training image
@@ -233,6 +236,7 @@
 
   function start() {
     if (state.diverged) return;
+    metrics.track("train");
     state.running = true;
     state.lastTick = 0;
     state.owed = 1; // show the first image straight away
@@ -308,6 +312,7 @@
   }
   pad.addEventListener("pointerdown", (e) => {
     drawing = true;
+    metrics.track("draw");
     pad.setPointerCapture(e.pointerId);
     lastPt = padPoint(e);
     strokeLine(lastPt, lastPt);
@@ -447,6 +452,7 @@
     $("btn-train").addEventListener("click", () => (state.running ? pause() : start()));
     $("btn-step").addEventListener("click", () => {
       pause({ evaluate: false });
+      metrics.track("train");
       if (trainOne()) {
         renderLastTraining();
         if (state.evalPending) { state.evalPending = false; evaluateTest(); }

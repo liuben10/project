@@ -20,12 +20,15 @@ mnist-digits/
 ├── gradcheck.py   # verifies backprop against numerical derivatives
 ├── export_web_data.py  # packs an MNIST subset into web/mnist-data.js
 ├── deploy.py      # builds web/ and publishes it to AWS (S3 + CloudFront)
+├── analytics.py   # sets up the metrics collector; `python analytics.py report` prints usage
+├── collector/collect.py  # the Lambda that stores page events in DynamoDB
 ├── make_preview.py # draws web/og-image.png, the link-preview image for social sites
 ├── web/           # interactive "Inside a Neural Network" page (see below)
 │   ├── index.html, style.css
 │   ├── nn.js      # fully-connected network + 5 activation functions, in plain JavaScript
 │   ├── viz.js     # network diagram, accuracy chart, activation plot
 │   ├── app.js     # training loop, image slider, sketch pad
+│   ├── metrics.js # anonymous usage events (visit, trained, drew, active time)
 │   └── mnist-data.js  # generated: 10,000 train + 2,000 test images (gzip + base64)
 └── requirements.txt
 ```
@@ -149,6 +152,29 @@ For search engines and link previews, `web/` also has `robots.txt`, `sitemap.xml
 and are cached for an hour. The pages' canonical and `og:` tags, `robots.txt` and
 `sitemap.xml` all contain the site's full URL (`https://nnplayground.dev`), so update
 them together if the address changes.
+
+### Usage metrics
+
+`web/metrics.js` sends anonymous events to `https://nnplayground.dev/api/e`. CloudFront
+routes `/api/*` to a Lambda (`collector/collect.py`) through an IAM-authenticated function
+URL, and the Lambda writes them to the DynamoDB table `inside-a-neural-network-events`.
+Each browser gets a random ID in localStorage, with no cookie, and no IP address or user
+agent is stored. Items expire after 400 days. Browsers that send Global Privacy Control or
+Do Not Track aren't tracked, and neither is a browser that has opened the page with
+`?notrack` (use it on your own devices; `?track` undoes it). Off the live site, events
+are only logged to the console.
+
+```
+AWS_PROFILE=personal python analytics.py report            # all time
+AWS_PROFILE=personal python analytics.py report --days 7
+```
+
+The report lists unique visitors, and the Reddit subset, with the share who trained a
+network, finished an epoch or drew a digit. It also shows active time (page visible, with
+input in the last 30 s or training running) and how many came back 30+ minutes later,
+including how many of those returns had no referrer, meaning a typed address or bookmark.
+Reddit's apps often hide the referrer, so share links as `https://nnplayground.dev/?ref=reddit`.
+The page removes `ref=` from the address bar after reading it.
 
 The page must keep working under the Content-Security-Policy: no inline `<script>`,
 no `style="…"` attributes and no `eval`. The policy allows `data:` images, which the
