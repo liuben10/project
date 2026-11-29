@@ -41,225 +41,44 @@
     <!-- 1. Build ------------------------------------------------------------>
     <section class="card" aria-labelledby="h-build">
       <h2 id="h-build"><span class="step">1</span>Build the network</h2>
-      <p class="intro">
-        Before training a network, it helps to know what one is. Its building block, the artificial
-        neuron, is an idea more than 80 years old. This section covers where it came from, how it
-        works, how thousands of them become a few matrix multiplications, and how a network measures
-        its own mistakes. Then you'll build one.
-      </p>
-
-      <!-- History -->
-      <h3>Where the artificial neuron came from</h3>
-      <ol class="timeline">
-        <li><span class="year">1943</span><div><strong>A neuron as a logic gate.</strong>
-          Warren McCulloch and Walter Pitts modelled a brain cell as a simple unit: it adds up incoming
-          signals and “fires” if the total crosses a threshold. Networks of these units could compute
-          logical functions, but every connection had to be set by hand. Nothing was learned.</div></li>
-        <li><span class="year">1949</span><div><strong>Learning as changing connections.</strong>
-          Psychologist Donald Hebb proposed that learning happens when connections between neurons that
-          are active together grow stronger. The idea that <em>knowledge lives in connection
-          strengths</em> is still at the heart of every neural network.</div></li>
-        <li><span class="year">1958</span><div><strong>The perceptron learns.</strong>
-          Frank Rosenblatt built a neuron that learned its own weights from examples. When it answered
-          wrongly, each weight was nudged toward the right answer. His Mark I Perceptron used a 20×20
-          grid of light sensors, a crude 400-pixel camera, to learn to tell simple shapes apart.
-          The press predicted machines that would soon walk, talk and think.</div></li>
-        <li><span class="year">1969</span><div><strong>The limits of one layer.</strong>
-          In their book <em>Perceptrons</em>, Marvin Minsky and Seymour Papert showed that a single
-          layer can only separate categories with a straight line (in many dimensions, a flat plane).
-          It can't even learn XOR (“one or the other, but not both”). Stacking layers would fix
-          this, but nobody knew how to train the hidden ones. Enthusiasm and funding faded for
-          more than a decade.</div></li>
-        <li><span class="year">1986</span><div><strong>Backpropagation.</strong>
-          David Rumelhart, Geoffrey Hinton and Ronald Williams popularised a way to train hidden layers:
-          send the error backwards through the network with the chain rule from calculus, working
-          out each weight's share of the blame. (The underlying maths had appeared earlier, in work
-          by Seppo Linnainmaa and Paul Werbos.) It needed smooth activation functions instead of
-          the perceptron's hard on/off threshold.</div></li>
-        <li><span class="year">1989–98</span><div><strong>Reading handwriting.</strong>
-          Yann LeCun and colleagues trained networks to read handwritten ZIP codes and bank cheques.
-          In 1998 LeCun, Corinna Cortes and Christopher Burges released <strong>MNIST</strong>:
-          70,000 handwritten digits that became the “hello world” of machine learning. They're the
-          digits on this page.</div></li>
-        <li><span class="year">2012–</span><div><strong>Deep learning.</strong>
-          Large datasets, graphics cards (GPUs, very fast at matrix maths) and simpler activations like
-          ReLU made much deeper networks practical. A network called AlexNet won the 2012 ImageNet
-          image-recognition contest by a wide margin. Today's image, speech and language models are
-          still built from the same weighted-sum-plus-activation neuron.</div></li>
-      </ol>
-
-      <!-- Anatomy -->
-      <h3>Anatomy of a neuron</h3>
-      <div class="two-col">
-        <div>
-          <p>
-            A biological neuron collects signals from other cells through branches called dendrites.
-            If the combined stimulation is strong enough, it fires a pulse down its axon to the next
-            cells. Some connections (synapses) are stronger than others, and some inhibit rather than
-            excite. The artificial neuron keeps just this skeleton. The analogy is loose: real neurons
-            are far more complicated.
-          </p>
-          <ol class="parts">
-            <li><strong>Weights.</strong> Each input <var>x<sub>i</sub></var> is multiplied by a weight
-              <var>w<sub>i</sub></var>. A positive weight excites the neuron, a negative one inhibits it,
-              and a larger value means a stronger connection.</li>
-            <li><strong>Bias.</strong> A number <var>b</var> added on top, setting how easily the neuron
-              fires even before any input arrives.</li>
-            <li><strong>Sum.</strong> <span class="eq">z = w<sub>1</sub>x<sub>1</sub> + w<sub>2</sub>x<sub>2</sub> + … + w<sub>n</sub>x<sub>n</sub> + b</span></li>
-            <li><strong>Activation.</strong> <span class="eq">a = f(z)</span>. The activation function
-              <var>f</var> turns the sum into the neuron's output.</li>
-          </ol>
-          <p>
-            The perceptron used a hard <em>step</em>: output 1 if <var>z</var> &gt; 0, otherwise 0.
-            That works for one neuron trained with Rosenblatt's rule, but it blocks backpropagation.
-            The step is flat everywhere, so a small change to a weight usually changes nothing, and
-            there's no slope to say which direction is better. Smooth functions like the sigmoid
-            fixed this. That's what the activation choice below is about.
-          </p>
+      <div class="settings">
+        <div class="field">
+          <label for="activation">Activation function</label>
+          <select id="activation"></select>
         </div>
-        <figure class="lab" aria-labelledby="lab-title">
-          <figcaption id="lab-title"><strong>Try it: one neuron</strong>
-            <span class="muted small">Drag the sliders. Blue connections excite, red ones inhibit.</span></figcaption>
-          <svg id="neuron-svg" viewBox="0 0 360 200" role="img" aria-label="Diagram of a single neuron with three inputs"></svg>
-          <div class="lab-grid" id="lab-sliders"></div>
-          <div class="field inline">
-            <label for="lab-act">Activation</label>
-            <select id="lab-act"></select>
-          </div>
-          <p class="eq lab-readout" id="lab-readout" aria-live="polite"></p>
-        </figure>
-      </div>
-
-      <!-- Matrices -->
-      <h3>From one neuron to a layer: matrices</h3>
-      <div class="two-col">
-        <div>
-          <p>
-            A <em>layer</em> is a group of neurons that all read the same inputs, each with its own
-            weights. Write each neuron's weights as one row, stack the rows, and you have a
-            <strong>weight matrix</strong> <var>W</var>. All the layer's sums then come from a single
-            matrix–vector multiplication:
-          </p>
-          <p class="eq big">z = W x + b, &nbsp; a = f(z)</p>
-          <p>
-            Row <var>i</var> of <var>W</var> multiplied by the input vector <var>x</var> is exactly
-            neuron <var>i</var>'s weighted sum. A whole network is these operations chained:
-            each layer's output vector becomes the next layer's input.
-          </p>
-          <p id="layer-shapes"></p>
-          <p class="muted small">
-            Training libraries go one step further: they stack many images side by side, turning
-            many matrix–vector products into one matrix–matrix product. GPUs were built to do
-            exactly that for 3D graphics, which is a big reason deep learning took off on them.
-            This page processes one image at a time to keep each step visible.
-          </p>
+        <div class="field">
+          <label for="arch">Hidden layers</label>
+          <select id="arch">
+            <option value="16,16">Small: 16 → 16 neurons</option>
+            <option value="32,16" selected>Medium: 32 → 16 neurons</option>
+            <option value="64,32">Large: 64 → 32 neurons</option>
+          </select>
         </div>
-        <figure class="matrix-example" aria-label="Worked example of a matrix-vector multiplication">
-          <figcaption><strong>Worked example:</strong> a layer of 2 neurons with 3 inputs</figcaption>
-          <div class="matmul">
-            <table class="mat"><caption>W</caption>
-              <tr class="hl"><td>0.5</td><td>−1.0</td><td>2.0</td></tr>
-              <tr><td>1.5</td><td>0.0</td><td>−0.5</td></tr></table>
-            <span class="op">×</span>
-            <table class="mat"><caption>x</caption>
-              <tr><td>1.0</td></tr><tr><td>0.5</td></tr><tr><td>0.25</td></tr></table>
-            <span class="op">+</span>
-            <table class="mat"><caption>b</caption>
-              <tr class="hl"><td>0.1</td></tr><tr><td>−0.2</td></tr></table>
-            <span class="op">=</span>
-            <table class="mat"><caption>z</caption>
-              <tr class="hl"><td>0.6</td></tr><tr><td>1.175</td></tr></table>
-          </div>
-          <p class="small">
-            Highlighted row: 0.5×1.0 + (−1.0)×0.5 + 2.0×0.25 + 0.1 = <strong>0.6</strong>.<br>
-            Second row: 1.5×1.0 + 0.0×0.5 + (−0.5)×0.25 − 0.2 = <strong>1.175</strong>.
-          </p>
-        </figure>
       </div>
+      <p class="note"><span id="param-count"></span> Changing either setting starts over with a fresh, untrained network.</p>
 
-      <!-- Loss -->
-      <h3>Measuring mistakes: the loss function</h3>
-      <div class="two-col">
-        <div>
-          <p>
-            The output layer has 10 neurons, one per digit. Their raw sums are turned into
-            probabilities that add up to 1 by the <strong>softmax</strong> function:
-          </p>
-          <p class="eq big">p<sub>k</sub> = e<sup>z<sub>k</sub></sup> / (e<sup>z<sub>0</sub></sup> + … + e<sup>z<sub>9</sub></sup>)</p>
-          <p>
-            To learn, the network needs a single number saying how wrong it was: the
-            <strong>loss</strong>. For classification the standard choice is
-            <strong>cross-entropy</strong>, minus the logarithm of the probability given to the
-            correct digit:
-          </p>
-          <p class="eq big">L = −ln(p<sub>correct</sub>)</p>
-          <p>
-            A sure, correct answer (p = 1) costs nothing. A hesitant one costs a little. A confident
-            wrong answer costs a lot, because the logarithm shoots up as p approaches 0. A useful side
-            effect: the error signal at the output works out to simply <var>p</var> minus the right answer
-            (1 for the correct digit, 0 for the rest). That signal is what backpropagation sends back
-            through the network.
-          </p>
-        </div>
-        <figure class="lab">
-          <figcaption><strong>Try it:</strong> how much does an answer cost?</figcaption>
-          <canvas id="loss-canvas" aria-label="Plot of the loss as a function of the probability given to the correct digit"></canvas>
-          <label class="slider-field wide" for="loss-p">Probability given to the correct digit
-            <input type="range" id="loss-p" min="1" max="100" value="60">
-          </label>
-          <p class="eq lab-readout" id="loss-readout" aria-live="polite"></p>
-        </figure>
-      </div>
-
-      <!-- Learning -->
-      <h3>Learning: walking downhill</h3>
-      <p>
-        Training means finding weights that make the loss small. Imagine the loss as a landscape with
-        one dimension per weight, tens of thousands of them, that you have to descend in fog. You can't see
-        the valley, but you can feel the slope under your feet. Backpropagation measures that slope for
-        every weight at once: <span class="eq">∂L/∂w</span>, how much the loss would change if the weight
-        were nudged up. Then <strong>gradient descent</strong> takes a small step downhill:
-      </p>
-      <p class="eq big">w ← w − η · ∂L/∂w</p>
-      <p>
-        <var>η</var> (eta) is the <strong>learning rate</strong>, the step size, which you can set in step 2.
-        Too small and learning crawls; too large and it overshoots the valley and can blow up.
-        On its way back, the error passes through each neuron's activation slope
-        <var>f′(z)</var>. Where that slope is tiny, as in the flat tails of the sigmoid, the signal fades
-        layer by layer. Where it's exactly zero, as in the step function, learning stops entirely. That's
-        why the choice of activation matters so much.
-      </p>
-
-      <h3>Now build yours</h3>
       <div class="setup-grid">
         <div>
+          <h3>The neuron</h3>
           <p>
-            Every hidden neuron below uses the activation you pick here. Each one also shows its slope,
-            the dashed line, which is how much error it lets flow back during learning.
+            Each neuron multiplies its inputs by weights, adds them up with a bias, and passes the
+            total through an activation function:
           </p>
-          <div class="field">
-            <label for="activation">Activation function</label>
-            <select id="activation"></select>
-          </div>
+          <p class="eq big">a = f(w<sub>1</sub>x<sub>1</sub> + … + w<sub>n</sub>x<sub>n</sub> + b)</p>
+          <p>
+            Positive weights excite the neuron and negative ones inhibit it. Training nudges every
+            weight, one image at a time, so the network's answers get a little less wrong.
+          </p>
+          <h3>The activation function</h3>
           <p id="act-formula" class="formula"></p>
           <p id="act-about" class="muted"></p>
           <p id="lr-note" class="note"></p>
-          <div class="field">
-            <label for="arch">Hidden layers</label>
-            <select id="arch">
-              <option value="16,16">Small: 16 → 16 neurons</option>
-              <option value="32,16" selected>Medium: 32 → 16 neurons</option>
-              <option value="64,32">Large: 64 → 32 neurons</option>
-            </select>
-          </div>
-          <p id="param-count" class="muted"></p>
-          <p class="note">Changing either setting starts over with a fresh, untrained network.</p>
         </div>
         <figure class="act-plot">
           <canvas id="act-canvas" aria-label="Plot of the selected activation function"></canvas>
           <figcaption class="legend">
             <span><i class="line-swatch s1"></i>f(x): neuron output for input x</span>
-            <span><i class="line-swatch s2 dashed"></i>f′(x): slope; how much error flows back</span>
+            <span><i class="line-swatch s2 dashed"></i>f′(x): slope; how much error flows back during learning</span>
           </figcaption>
         </figure>
       </div>
@@ -395,7 +214,6 @@
   <script src="mnist-data.js"></script>
   <script src="nn.js"></script>
   <script src="viz.js"></script>
-  <script src="explain.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

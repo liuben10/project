@@ -25,7 +25,6 @@ mnist-digits/
 │   ├── index.html, style.css
 │   ├── nn.js      # fully-connected network + 5 activation functions, in plain JavaScript
 │   ├── viz.js     # network diagram, accuracy chart, activation plot
-│   ├── explain.js # explainer widgets: one-neuron playground, layer shapes, loss plot
 │   ├── app.js     # training loop, image slider, sketch pad
 │   └── mnist-data.js  # generated: 10,000 train + 2,000 test images (gzip + base64)
 └── requirements.txt
@@ -91,17 +90,9 @@ and the 128 dense-layer neurons. All hidden layers use sigmoid, so every heatmap
 Open `web/index.html` in a browser (double-click it; no server or install needed). It walks
 through deep learning in three steps:
 
-1. **Build the network.** Starts with an explainer:
-   - a timeline of the artificial neuron, from McCulloch and Pitts (1943) and the perceptron to
-     backpropagation, MNIST and deep learning
-   - a one-neuron playground with sliders for inputs, weights and bias, including the
-     perceptron's original step function
-   - how a layer becomes a matrix multiplication `z = Wx + b`, with a worked example and the
-     matrix shapes for the network you choose
-   - softmax and cross-entropy loss, with an interactive loss curve
-   - gradient descent and why the activation function's slope matters
-
-   Then pick an activation function (sigmoid, tanh, ReLU, leaky ReLU or none) and a layer size.
+1. **Build the network.** Pick an activation function (sigmoid, tanh, ReLU, leaky ReLU or none)
+   and a layer size, with a short description of how a neuron works and a plot of the chosen
+   activation and its slope.
 2. **Watch it learn.** Train in the browser at 1 image per second up to about 20,000 per second.
    The network diagram colors each neuron by how strongly it fires and each connection by the
    signal it carries. A slider browses the 10,000 training images; hover over any neuron to see
