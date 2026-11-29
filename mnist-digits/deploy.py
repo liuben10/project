@@ -44,7 +44,7 @@ SRC = ROOT / "web"
 BUILD = ROOT / "build" / "web"
 
 PAGES = ["index.html", "author.html"]  # served under their own names, never cached stale
-ASSETS = ["style.css", "nn.js", "viz.js", "explain.js", "app.js", "mnist-data.js", "favicon.svg"]
+ASSETS = ["style.css", "nn.js", "viz.js", "app.js", "mnist-data.js", "favicon.svg"]
 # Files that must keep their exact names: crawlers look for robots.txt and sitemap.xml
 # at the site root, and og-image.png is referenced by absolute URL in the pages' meta tags.
 STATIC = ["robots.txt", "sitemap.xml", "og-image.png"]
