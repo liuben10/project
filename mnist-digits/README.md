@@ -167,6 +167,7 @@ are only logged to the console.
 ```
 AWS_PROFILE=personal python analytics.py report            # all time
 AWS_PROFILE=personal python analytics.py report --days 7
+AWS_PROFILE=personal python analytics.py export      # per-visitor JSON (no IDs) for the dashboard
 ```
 
 The report lists unique visitors, and the Reddit subset, with the share who trained a

@@ -218,8 +218,8 @@ def minutes(ms: float) -> str:
     return f"{s // 60}m {s % 60:02d}s"
 
 
-def report(site: str, region: str, days: int | None) -> None:
-    items = scan(f"{site}-events", region)
+def summarize(items: list[dict], days: int | None = None) -> list[dict]:
+    """One record per visitor (browser): where they came from and what they did."""
     by_visitor: dict[str, list[dict]] = defaultdict(list)
     for it in items:
         by_visitor[it["vid"]].append(it)
@@ -240,6 +240,31 @@ def report(site: str, region: str, days: int | None) -> None:
             "active": active, "returns": returns,
             "independent": [r for r in returns if not r.get("ref") and not r.get("src")],
         })
+    return visitors
+
+
+def export(site: str, region: str, out: Path) -> None:
+    """Write the per-visitor records (no IDs) as JSON for the metrics dashboard."""
+    items = scan(f"{site}-events", region)
+    rows = [{
+        "first_seen": datetime.fromtimestamp(v["first"]["ts"] / 1000, timezone.utc).strftime("%Y-%m-%d"),
+        "source": v["source"], "reddit": v["reddit"],
+        "trained": v["trained"], "finished_epoch": v["epoch"], "drew": v["drew"],
+        "active_seconds": round(v["active"] / 1000),
+        "returned": bool(v["returns"]), "returned_on_own": bool(v["independent"]),
+    } for v in summarize(items)]
+    rows.sort(key=lambda r: r["first_seen"])
+    out.write_text(json.dumps({"rows": rows, "meta": [
+        {"label": "analytics.py", "value": Path(__file__).read_text(encoding="utf-8"), "type": "code", "lang": "python"},
+        {"label": "Input", "value": f"DynamoDB table {site}-events ({len(items)} events), exported "
+                                     f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC"},
+    ]}, indent=0), encoding="utf-8")
+    print(f"Wrote {len(rows)} visitors to {out}")
+
+
+def report(site: str, region: str, days: int | None) -> None:
+    items = scan(f"{site}-events", region)
+    visitors = summarize(items, days)
 
     span = f"last {days} days" if days else "all time"
     print(f"nnplayground.dev metrics ({span}, {len(items)} events, as of "
@@ -294,8 +319,15 @@ def main():
     r.add_argument("--days", type=int, help="only visitors first seen in the last N days")
     r.add_argument("--site", default="inside-a-neural-network")
     r.add_argument("--region", default="us-east-1")
+    e = sub.add_parser("export", help="write per-visitor records as JSON for the dashboard")
+    e.add_argument("--out", type=Path, default=ROOT / "build" / "visitors.json")
+    e.add_argument("--site", default="inside-a-neural-network")
+    e.add_argument("--region", default="us-east-1")
     args = parser.parse_args()
-    report(args.site, args.region, args.days)
+    if args.cmd == "export":
+        export(args.site, args.region, args.out)
+    else:
+        report(args.site, args.region, args.days)
 
 
 if __name__ == "__main__":
